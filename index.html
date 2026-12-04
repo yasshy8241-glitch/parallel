@@ -1096,7 +1096,7 @@
     }
 
     // === PART 1 END (この直下に Part 2 を貼り付けてください) ===
-    function ParallelApp() {
+function ParallelApp() {
       const [isAuthenticated, setIsAuthenticated] = useState(() => {
         if (typeof window !== 'undefined') {
           return sessionStorage.getItem(AUTH_SESSION_KEY) === 'true';
@@ -1218,6 +1218,7 @@
       const fileInputRef = useRef(null);
       const syncTimeoutRef = useRef(null);
       const workspaceRef = useRef(null);
+      const localUpdatedAtRef = useRef(0);
       const modalHistoryRecordedRef = useRef(false);
 
       useEffect(() => {
@@ -1377,12 +1378,12 @@
       const handleZoomIn = () => setZoom(prev => Math.min(1.5, Math.round((prev + 0.1) * 10) / 10));
       const handleZoomOut = () => setZoom(prev => Math.max(0.5, Math.round((prev - 0.1) * 10) / 10));
 
-      const saveToLocalStorage = (targetRoom, nextWorkspace) => {
+      const saveToLocalStorage = (targetRoom, nextWorkspace, updatedAt = Date.now()) => {
         try {
           const cleanWs = normalizeWorkspaceData(nextWorkspace);
           localStorage.setItem(getLocalStorageKey(targetRoom), JSON.stringify({
             ...cleanWs,
-            updatedAt: Date.now()
+            updatedAt
           }));
           setLastSavedText(formatCurrentTime());
         } catch (e) {
@@ -1393,9 +1394,21 @@
       const loadFromLocalStorage = (targetRoom) => {
         try {
           const rawV2 = localStorage.getItem(getLocalStorageKey(targetRoom));
-          if (rawV2) return normalizeWorkspaceData(JSON.parse(rawV2));
+          if (rawV2) {
+            const parsed = JSON.parse(rawV2);
+            return {
+              workspace: normalizeWorkspaceData(parsed),
+              updatedAt: typeof parsed.updatedAt === 'number' ? parsed.updatedAt : 0
+            };
+          }
           const rawV1 = localStorage.getItem(getLegacyLocalStorageKey(targetRoom));
-          if (rawV1) return normalizeWorkspaceData(JSON.parse(rawV1));
+          if (rawV1) {
+            const parsed = JSON.parse(rawV1);
+            return {
+              workspace: normalizeWorkspaceData(parsed),
+              updatedAt: typeof parsed.updatedAt === 'number' ? parsed.updatedAt : 0
+            };
+          }
           return null;
         } catch (e) {
           return null;
@@ -1428,16 +1441,25 @@
         const roomKey = roomId.trim() || 'default-room';
         updateUrlRoomParam(roomKey);
 
-        const cached = loadFromLocalStorage(roomKey);
+        const cachedObj = loadFromLocalStorage(roomKey);
+        const cached = cachedObj?.workspace || null;
+        const cachedUpdatedAt = cachedObj?.updatedAt || 0;
+
         if (cached) {
+          localUpdatedAtRef.current = cachedUpdatedAt;
+          workspaceRef.current = cached;
           setWorkspace(cached);
+        } else {
+          localUpdatedAtRef.current = 0;
         }
 
         if (!db) {
           if (!cached) {
             const defWs = createDefaultWorkspace();
+            const now = Date.now();
+            localUpdatedAtRef.current = now;
             setWorkspace(defWs);
-            saveToLocalStorage(roomKey, defWs);
+            saveToLocalStorage(roomKey, defWs, now);
           }
           setSyncStatus('local');
           return;
@@ -1461,21 +1483,41 @@
             unsubscribe = onSnapshot(docRef, (snapshot) => {
               if (snapshot.exists()) {
                 const data = snapshot.data();
+                const cloudUpdatedAt = typeof data.updatedAt === 'number' ? data.updatedAt : 0;
+
+                // ローカルの方が新しい場合は古いクラウドデータで上書きせず、ローカルをクラウドへ反映
+                if (localUpdatedAtRef.current > cloudUpdatedAt && workspaceRef.current) {
+                  setDoc(docRef, {
+                    ...normalizeWorkspaceData(workspaceRef.current),
+                    updatedAt: localUpdatedAtRef.current,
+                    updatedBy: CLIENT_ID
+                  }).then(() => {
+                    setSyncStatus('synced');
+                  }).catch(err => {
+                    console.warn("Cloud re-sync warning:", err.message);
+                    setSyncStatus('local');
+                  });
+                  return;
+                }
+
                 if (data.updatedBy !== CLIENT_ID || !workspaceRef.current) {
                   const normalized = normalizeWorkspaceData(data);
+                  localUpdatedAtRef.current = cloudUpdatedAt;
                   setWorkspace(normalized);
-                  saveToLocalStorage(roomKey, normalized);
+                  saveToLocalStorage(roomKey, normalized, cloudUpdatedAt);
                 }
                 setSyncStatus('synced');
               } else {
                 const seedWs = cached || createDefaultWorkspace();
+                const seedTs = cachedUpdatedAt || Date.now();
+                localUpdatedAtRef.current = seedTs;
                 setDoc(docRef, {
                   ...seedWs,
-                  updatedAt: Date.now(),
+                  updatedAt: seedTs,
                   updatedBy: CLIENT_ID
                 }).catch(e => console.warn("Doc init warn:", e));
                 setWorkspace(seedWs);
-                saveToLocalStorage(roomKey, seedWs);
+                saveToLocalStorage(roomKey, seedWs, seedTs);
                 setSyncStatus('synced');
               }
             }, (error) => {
@@ -1497,7 +1539,9 @@
       const syncToCloudAndLocal = useCallback((nextWorkspace) => {
         const cleanWs = normalizeWorkspaceData(nextWorkspace);
         const roomKey = roomId.trim() || 'default-room';
-        saveToLocalStorage(roomKey, cleanWs);
+        const now = Date.now();
+        localUpdatedAtRef.current = now;
+        saveToLocalStorage(roomKey, cleanWs, now);
 
         if (!db) return;
         setSyncStatus('saving');
@@ -1507,7 +1551,7 @@
             const docRef = doc(db, 'artifacts', appId, 'public', 'data', 'story_branches', roomKey);
             setDoc(docRef, {
               ...cleanWs,
-              updatedAt: Date.now(),
+              updatedAt: now,
               updatedBy: CLIENT_ID
             }).then(() => {
               setSyncStatus('synced');
@@ -1520,7 +1564,7 @@
             console.warn("Cloud save skipped:", e);
             setSyncStatus('local');
           }
-        }, 300);
+        }, 150);
       }, [roomId]);
 
       // ワークスペース全体を更新する共通ディスパッチャー
@@ -2719,6 +2763,7 @@
         setModalState({ isOpen: false, type: '', targetNodeId: null, parentNodeId: null });
       };
 
+      // === PART 2 END (この直下に Part 3 を貼り付けてください) ===
       // === PART 2 END (この直下に Part 3 を貼り付けてください) ===
     if (!isAuthenticated) {
         return <LoginScreen onAuthenticated={() => setIsAuthenticated(true)} />;
