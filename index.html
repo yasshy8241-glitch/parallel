@@ -255,6 +255,15 @@
       </svg>
     );
 
+    const HashIcon = () => (
+      <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <line x1="4" y1="9" x2="20" y2="9"></line>
+        <line x1="4" y1="15" x2="20" y2="15"></line>
+        <line x1="10" y1="3" x2="8" y2="21"></line>
+        <line x1="16" y1="3" x2="14" y2="21"></line>
+      </svg>
+    );
+
     const BookmarkIcon = () => (
       <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
         <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"></path>
@@ -316,6 +325,12 @@
         const titleLines = estimateLines(node.title, Math.max(10, charsPerLine - 4));
         if (titleLines > 1) baseH += (titleLines - 1) * 20;
       }
+      const labels = parseLabels(node.labels);
+      if (labels.length > 0) {
+        const totalChars = labels.reduce((sum, l) => sum + l.length + 4, 0);
+        const labelRows = Math.max(1, Math.ceil(totalChars / Math.max(16, charsPerLine)));
+        baseH += 10 + labelRows * 22;
+      }
       if (node.description) {
         baseH += 12 + estimateLines(node.description, charsPerLine) * 18;
       }
@@ -339,6 +354,7 @@
       const { _x, _y, _h, _width, _nodeH, ...clean } = node;
       return {
         ...clean,
+        labels: parseLabels(clean.labels),
         children: Array.isArray(clean.children) ? clean.children.map(sanitizeTree) : []
       };
     };
@@ -393,6 +409,7 @@
       title: 'ワークショップ開始',
       description: '朝の身支度中。急ぎのビジネスメッセージが入る場面。',
       features: ['AI音声入力'],
+      labels: ['定番'],
       aiWith: '片手で声で話すだけで、PixelのAIが文脈を汲み取り適切な文章に自動補正して一瞬で送信完了。',
       aiWithout: '片手で焦ってフリック入力し、打ち間違いの修正でタイムロス。',
       color: 'bg-white',
@@ -404,6 +421,7 @@
           title: 'ルートA：仕事編',
           description: '会議や資料作成、急な予定調整が発生するルート。',
           features: ['かこって検索', '先回りアシスト'],
+          labels: ['仕事'],
           aiWith: '【かこって検索】で画像内テキストを一括抽出し、チャット上の【先回りアシスト】で即予定登録。',
           aiWithout: '画像を見ながら手動で1文字ずつ打ち直し、別アプリを開いてカレンダー手動登録。',
           color: 'bg-blue-50',
@@ -415,6 +433,7 @@
               title: '資料のテキスト抽出',
               description: '画像化されたバナーや資料から文字を抜き出す場面。',
               features: ['かこって検索'],
+              labels: ['仕事'],
               aiWith: '画面上の文字を囲むだけ。コピー不可の文字も瞬時にテキスト抽出完了。',
               aiWithout: '画像を見ながらキーボードで手動で写し取る。打ち間違いが発生。',
               color: 'bg-blue-50',
@@ -429,6 +448,7 @@
           title: 'ルートB：休日編',
           description: '遊園地での思い出作りやお家での趣味の時間を楽しむルート。',
           features: ['マジックキャプチャー', 'かこって質問'],
+          labels: ['休日'],
           aiWith: '背景の写り込みを【マジックキャプチャー】で消去し、気になる情報を【かこって質問】で検索。',
           aiWithout: '背景に人が写った写真をそのまま残すか断念。別アプリで手動検索。',
           color: 'bg-amber-50',
@@ -440,6 +460,7 @@
               title: '写真の背景整理',
               description: '遊園地で知らない人が写り込んでしまった場面。',
               features: ['マジックキャプチャー'],
+              labels: ['休日'],
               aiWith: '不要な被写体をタップ・囲むだけで自然に消去。ベストな1枚が完成。',
               aiWithout: 'スタンプで隠すか、せっかくの写真の投稿・保存をあきらめる。',
               color: 'bg-amber-50',
@@ -457,6 +478,7 @@
       title,
       description: 'このバージョンの開始シーンです。',
       features: [],
+      labels: [],
       aiWith: '',
       aiWithout: '',
       color: 'bg-white',
@@ -471,6 +493,12 @@
       '先回りアシスト',
       'マジックキャプチャー',
       'かこって質問'
+    ];
+
+    const initialMasterLabels = [
+      '仕事',
+      '休日',
+      '定番'
     ];
 
     const initialSituationStocks = [
@@ -500,6 +528,7 @@
       ],
       activeTimelineId: 'tl_default',
       masterFeatures: initialMasterFeatures,
+      masterLabels: initialMasterLabels,
       situationStocks: initialSituationStocks
     });
 
@@ -513,6 +542,18 @@
         });
       }
       return Array.from(new Set([...current, ...childFeatures]));
+    };
+
+    const getAllLabelsFromTree = (node) => {
+      if (!node) return [];
+      const current = parseLabels(node.labels);
+      let childLabels = [];
+      if (node.children) {
+        node.children.forEach(c => {
+          childLabels = childLabels.concat(getAllLabelsFromTree(c));
+        });
+      }
+      return Array.from(new Set([...current, ...childLabels]));
     };
 
     // 既存データ(v1)と新データ(v2)の両方を正規化
@@ -530,20 +571,25 @@
           ? raw.activeTimelineId
           : cleanTimelines[0].id;
         const treeFeats = cleanTimelines.flatMap(t => getAllFeaturesFromTree(t.treeData));
-        const masterFeatures = Array.from(new Set([...(raw.masterFeatures || []), ...treeFeats]));
+        const treeLabels = cleanTimelines.flatMap(t => getAllLabelsFromTree(t.treeData));
         const situationStocks = Array.isArray(raw.situationStocks)
           ? raw.situationStocks.map(normalizeStockItem)
           : [];
+        const stockLabels = situationStocks.flatMap(st => parseLabels(st.labels));
+        const masterFeatures = Array.from(new Set([...(raw.masterFeatures || []), ...treeFeats]));
+        const masterLabels = Array.from(new Set([...(raw.masterLabels || []), ...treeLabels, ...stockLabels]));
         return {
           timelines: cleanTimelines,
           activeTimelineId: activeId,
           masterFeatures,
+          masterLabels,
           situationStocks
         };
       }
       // 旧フォーマット(v1)からの自動移行
       const legacyTree = sanitizeTree(raw.treeData || (raw.id && raw.title ? raw : initialTreeData));
       const treeFeats = getAllFeaturesFromTree(legacyTree);
+      const treeLabels = getAllLabelsFromTree(legacyTree);
       return {
         timelines: [
           {
@@ -556,6 +602,7 @@
         ],
         activeTimelineId: 'tl_default',
         masterFeatures: Array.from(new Set([...initialMasterFeatures, ...treeFeats])),
+        masterLabels: Array.from(new Set([...initialMasterLabels, ...treeLabels])),
         situationStocks: initialSituationStocks.map(normalizeStockItem)
       };
     };
@@ -656,6 +703,20 @@
       const updatedFeats = currentFeats.filter(f => f !== targetName);
       const updatedChildren = node.children ? node.children.map(c => deleteFeatureFromTree(c, targetName)) : [];
       return { ...node, features: updatedFeats, children: updatedChildren };
+    };
+
+    const renameLabelInTree = (node, oldName, newName) => {
+      const currentLabels = parseLabels(node.labels);
+      const updatedLabels = currentLabels.map(l => l === oldName ? newName : l);
+      const updatedChildren = node.children ? node.children.map(c => renameLabelInTree(c, oldName, newName)) : [];
+      return { ...node, labels: Array.from(new Set(updatedLabels)), children: updatedChildren };
+    };
+
+    const deleteLabelFromTree = (node, targetName) => {
+      const currentLabels = parseLabels(node.labels);
+      const updatedLabels = currentLabels.filter(l => l !== targetName);
+      const updatedChildren = node.children ? node.children.map(c => deleteLabelFromTree(c, targetName)) : [];
+      return { ...node, labels: updatedLabels, children: updatedChildren };
     };
 
     const pasteNodeToParent = (node, targetParentId, nodeToPaste) => {
@@ -1003,7 +1064,7 @@
         return false;
       });
 
-      // メインタブ: 'timeline' | 'features' | 'stocks'
+      // メインタブ: 'timeline' | 'labels' | 'features' | 'stocks'
       const [activeMainTab, setActiveMainTab] = useState('timeline');
 
       // パスワード変更モーダル
@@ -1017,7 +1078,7 @@
       const [pwError, setPwError] = useState('');
       const [showNewPw, setShowNewPw] = useState(false);
 
-      // ワークスペース全体データ (timelines, activeTimelineId, masterFeatures, situationStocks)
+      // ワークスペース全体データ (timelines, activeTimelineId, masterFeatures, masterLabels, situationStocks)
       const initialRoom = getInitialRoomId();
       const [workspace, setWorkspace] = useState(null);
       const [pastHistory, setPastHistory] = useState([]);
@@ -1042,6 +1103,11 @@
         name: '',
         baseMode: 'blank' // 'blank' | 'clone'
       });
+
+      // ラベルマスタータブ用入力
+      const [masterLabelInput, setMasterLabelInput] = useState('');
+      const [editingMasterLabel, setEditingMasterLabel] = useState(null);
+      const [editingMasterLabelVal, setEditingMasterLabelVal] = useState('');
 
       // 活用機能マスタータブ用入力
       const [masterFeatureInput, setMasterFeatureInput] = useState('');
@@ -1068,8 +1134,8 @@
       // ストック内フィルター
       const [stockFilters, setStockFilters] = useState({
         keyword: '',
-        feature: '',
         label: '',
+        feature: '',
         commentStatus: 'all' // 'all' | 'has' | 'unchecked' | 'none'
       });
 
@@ -1085,6 +1151,8 @@
         description: '',
         features: [],
         newFeatureText: '',
+        labels: [],
+        newLabelText: '',
         aiWith: '',
         aiWithout: '',
         color: 'bg-white',
@@ -1123,12 +1191,12 @@
         return Array.from(new Set([...(workspace.masterFeatures || []), ...fromTrees]));
       }, [workspace]);
 
-      // 全ストックに登録されているラベル一覧
-      const allStockLabels = useMemo(() => {
-        if (!workspace?.situationStocks) return [];
-        return Array.from(
-          new Set(workspace.situationStocks.flatMap(st => parseLabels(st.labels)))
-        );
+      // マスターラベル + 全タイムライン + 全ストックのラベルを統合した一覧
+      const registeredLabels = useMemo(() => {
+        if (!workspace) return [];
+        const fromTrees = workspace.timelines.flatMap(t => getAllLabelsFromTree(t.treeData));
+        const fromStocks = (workspace.situationStocks || []).flatMap(st => parseLabels(st.labels));
+        return Array.from(new Set([...(workspace.masterLabels || []), ...fromTrees, ...fromStocks]));
       }, [workspace]);
 
       // フィルター適用後のストック一覧
@@ -1140,10 +1208,10 @@
           const labels = parseLabels(st.labels);
           const comments = Array.isArray(st.comments) ? st.comments : [];
 
-          if (stockFilters.feature && !feats.includes(stockFilters.feature)) {
+          if (stockFilters.label && !labels.includes(stockFilters.label)) {
             return false;
           }
-          if (stockFilters.label && !labels.includes(stockFilters.label)) {
+          if (stockFilters.feature && !feats.includes(stockFilters.feature)) {
             return false;
           }
           if (stockFilters.commentStatus === 'has' && comments.length === 0) {
@@ -1173,13 +1241,13 @@
 
       const hasActiveStockFilter = Boolean(
         stockFilters.keyword.trim() ||
-        stockFilters.feature ||
         stockFilters.label ||
+        stockFilters.feature ||
         stockFilters.commentStatus !== 'all'
       );
 
       const resetStockFilters = () => {
-        setStockFilters({ keyword: '', feature: '', label: '', commentStatus: 'all' });
+        setStockFilters({ keyword: '', label: '', feature: '', commentStatus: 'all' });
       };
 
       // 現在のタイムラインの全ノード一覧（ストック追加時の親選択用）
@@ -1581,6 +1649,64 @@
       };
 
       // ========================================================================
+      // ★ ラベルマスター管理ハンドラー（タイムライン・ストックへ一括反映）
+      // ========================================================================
+      const handleAddMasterLabels = (rawText) => {
+        const added = parseLabels(rawText);
+        if (added.length === 0) return;
+        dispatchWorkspaceUpdate(prev => ({
+          ...prev,
+          masterLabels: Array.from(new Set([...(prev.masterLabels || []), ...added]))
+        }));
+        setMasterLabelInput('');
+        showToast(`ラベル（${added.map(l => '#' + l).join(', ')}）を登録しました`);
+      };
+
+      const handleRenameMasterLabel = (oldName, newName) => {
+        const trimmed = newName.trim();
+        if (!trimmed || trimmed === oldName) {
+          setEditingMasterLabel(null);
+          return;
+        }
+        dispatchWorkspaceUpdate(prev => ({
+          ...prev,
+          masterLabels: Array.from(new Set((prev.masterLabels || []).map(l => l === oldName ? trimmed : l))),
+          timelines: prev.timelines.map(tl => ({
+            ...tl,
+            treeData: renameLabelInTree(tl.treeData, oldName, trimmed)
+          })),
+          situationStocks: (prev.situationStocks || []).map(st => ({
+            ...st,
+            labels: Array.from(new Set((st.labels || []).map(l => l === oldName ? trimmed : l)))
+          }))
+        }));
+        if (stockFilters.label === oldName) {
+          setStockFilters(prev => ({ ...prev, label: trimmed }));
+        }
+        setEditingMasterLabel(null);
+        showToast(`ラベル名を「#${trimmed}」に変更し、全タイムライン・ストックに反映しました`);
+      };
+
+      const handleDeleteMasterLabel = (targetName) => {
+        dispatchWorkspaceUpdate(prev => ({
+          ...prev,
+          masterLabels: (prev.masterLabels || []).filter(l => l !== targetName),
+          timelines: prev.timelines.map(tl => ({
+            ...tl,
+            treeData: deleteLabelFromTree(tl.treeData, targetName)
+          })),
+          situationStocks: (prev.situationStocks || []).map(st => ({
+            ...st,
+            labels: (st.labels || []).filter(l => l !== targetName)
+          }))
+        }));
+        if (stockFilters.label === targetName) {
+          setStockFilters(prev => ({ ...prev, label: '' }));
+        }
+        showToast(`ラベル「#${targetName}」を削除しました`);
+      };
+
+      // ========================================================================
       // ★ 活用機能マスター管理ハンドラー
       // ========================================================================
       const handleAddMasterFeatures = (rawText) => {
@@ -1612,6 +1738,9 @@
             features: Array.from(new Set((st.features || []).map(f => f === oldName ? trimmed : f)))
           }))
         }));
+        if (stockFilters.feature === oldName) {
+          setStockFilters(prev => ({ ...prev, feature: trimmed }));
+        }
         setEditingMasterFeat(null);
         showToast(`機能名を「${trimmed}」に変更しました`);
       };
@@ -1629,6 +1758,9 @@
             features: (st.features || []).filter(f => f !== targetName)
           }))
         }));
+        if (stockFilters.feature === targetName) {
+          setStockFilters(prev => ({ ...prev, feature: '' }));
+        }
         showToast(`活用機能「${targetName}」を削除しました`);
       };
 
@@ -1696,6 +1828,7 @@
         if (stockModal.editId) {
           dispatchWorkspaceUpdate(prev => ({
             ...prev,
+            masterLabels: Array.from(new Set([...(prev.masterLabels || []), ...mergedLabels])),
             situationStocks: (prev.situationStocks || []).map(st =>
               st.id === stockModal.editId
                 ? { ...st, ...payload }
@@ -1711,6 +1844,7 @@
           };
           dispatchWorkspaceUpdate(prev => ({
             ...prev,
+            masterLabels: Array.from(new Set([...(prev.masterLabels || []), ...mergedLabels])),
             situationStocks: [...(prev.situationStocks || []), newStock]
           }));
           showToast(`ストック「${title}」を追加しました`);
@@ -1774,7 +1908,7 @@
         }));
       };
 
-      // ストックからタイムラインへ追加（※コメントは引き継がない）
+      // ストックからタイムラインへ追加（※ラベルは引き継ぎ、コメントは引き継がない）
       const handleInsertStockToTimeline = (stock) => {
         if (!treeData) return;
         const parentId = stockInsertTarget[stock.id] || treeData.id;
@@ -1787,6 +1921,7 @@
           title: stock.title,
           description: stock.description || '',
           features: parseFeatures(stock.features),
+          labels: parseLabels(stock.labels),
           aiWith: stock.aiWith || '',
           aiWithout: stock.aiWithout || '',
           color: stock.color || 'bg-white',
@@ -1806,17 +1941,19 @@
       const handleExportCSV = () => {
         if (!treeData) return;
         const rows = [
-          ['階層パス', '分岐タイトル', '開始時間', '終了時間', '概要・シチュエーション', '活用機能', '🟢 AIあり(〇〇さん)', '🔴 AIなし(××さん)']
+          ['階層パス', '分岐タイトル', '開始時間', '終了時間', 'ラベル', '概要・シチュエーション', '活用機能', '🟢 AIあり(〇〇さん)', '🔴 AIなし(××さん)']
         ];
 
         const traverse = (node, parentPath = '') => {
           const currentPath = parentPath ? `${parentPath} > ${node.title}` : node.title;
           const feats = parseFeatures(node.features || node.feature).join(', ');
+          const labels = parseLabels(node.labels).join(', ');
           rows.push([
             `"${currentPath.replace(/"/g, '""')}"`,
             `"${(node.title || '').replace(/"/g, '""')}"`,
             `"${node.startTime || ''}"`,
             `"${node.endTime || ''}"`,
+            `"${labels.replace(/"/g, '""')}"`,
             `"${(node.description || '').replace(/"/g, '""')}"`,
             `"${feats.replace(/"/g, '""')}"`,
             `"${(node.aiWith || '').replace(/"/g, '""')}"`,
@@ -2074,7 +2211,7 @@
       const handleExportJSON = () => {
         if (!workspace) return;
         const exportObject = {
-          version: '2.0',
+          version: '2.2',
           roomId,
           ...normalizeWorkspaceData(workspace)
         };
@@ -2123,7 +2260,7 @@
             if (eMin <= sMin) nextForm.startTime = minutesToTime(Math.max(0, eMin - 15));
           }
 
-          // 編集モード時のみリアルタイム自動保存（新規追加時は確定時にバリデーションして保存）
+          // 編集モード時のみリアルタイム自動保存
           if (modalState.isOpen && modalState.type === 'edit' && modalState.targetNodeId) {
             const shouldRecord = !modalHistoryRecordedRef.current;
             modalHistoryRecordedRef.current = true;
@@ -2136,6 +2273,7 @@
                     title: nextForm.title,
                     description: nextForm.description,
                     features: nextForm.features,
+                    labels: nextForm.labels,
                     aiWith: nextForm.aiWith,
                     aiWithout: nextForm.aiWithout,
                     color: nextForm.color,
@@ -2144,8 +2282,9 @@
                   })
                 };
               });
-              const nextMaster = Array.from(new Set([...(prev.masterFeatures || []), ...(nextForm.features || [])]));
-              return { ...prev, timelines: nextTimelines, masterFeatures: nextMaster };
+              const nextMasterFeats = Array.from(new Set([...(prev.masterFeatures || []), ...(nextForm.features || [])]));
+              const nextMasterLabels = Array.from(new Set([...(prev.masterLabels || []), ...(nextForm.labels || [])]));
+              return { ...prev, timelines: nextTimelines, masterFeatures: nextMasterFeats, masterLabels: nextMasterLabels };
             }, { recordHistory: shouldRecord });
           }
           return nextForm;
@@ -2160,6 +2299,8 @@
           description: '',
           features: [],
           newFeatureText: '',
+          labels: [],
+          newLabelText: '',
           aiWith: '',
           aiWithout: '',
           color: parentNode.color || 'bg-white',
@@ -2178,11 +2319,14 @@
           setFormError('タイトルを入力してください。');
           return;
         }
+        const pendingLabels = parseLabels(formData.newLabelText);
+        const mergedLabels = Array.from(new Set([...(formData.labels || []), ...pendingLabels]));
         const newNode = {
           id: generateId('node'),
           title: trimmedTitle,
           description: formData.description,
           features: formData.features,
+          labels: mergedLabels,
           aiWith: formData.aiWith,
           aiWithout: formData.aiWithout,
           color: formData.color || 'bg-white',
@@ -2195,14 +2339,15 @@
             if (tl.id !== prev.activeTimelineId) return tl;
             return { ...tl, treeData: addNodeToTree(tl.treeData, modalState.parentNodeId, newNode) };
           });
-          const nextMaster = Array.from(new Set([...(prev.masterFeatures || []), ...(formData.features || [])]));
-          return { ...prev, timelines: nextTimelines, masterFeatures: nextMaster };
+          const nextMasterFeats = Array.from(new Set([...(prev.masterFeatures || []), ...(formData.features || [])]));
+          const nextMasterLabels = Array.from(new Set([...(prev.masterLabels || []), ...mergedLabels]));
+          return { ...prev, timelines: nextTimelines, masterFeatures: nextMasterFeats, masterLabels: nextMasterLabels };
         });
         closeModal();
         showToast(`分岐「${trimmedTitle}」を追加しました`);
       };
 
-      // モーダル内のストックから分岐へ追加（※コメントは引き継がない）
+      // モーダル内のストックから分岐へ追加（※ラベルは引き継ぎ、コメントは引き継がない）
       const handleAddFromStockInModal = (stock) => {
         if (!modalState.parentNodeId) return;
         const parentInfo = flatActiveNodes.find(n => n.id === modalState.parentNodeId);
@@ -2214,6 +2359,7 @@
           title: stock.title,
           description: stock.description || '',
           features: parseFeatures(stock.features),
+          labels: parseLabels(stock.labels),
           aiWith: stock.aiWith || '',
           aiWithout: stock.aiWithout || '',
           color: stock.color || 'bg-white',
@@ -2229,6 +2375,7 @@
 
       const handleEditClick = (node) => {
         const currentFeatures = parseFeatures(node.features || node.feature);
+        const currentLabels = parseLabels(node.labels);
         modalHistoryRecordedRef.current = false;
         setFormError('');
         setFormData({
@@ -2236,6 +2383,8 @@
           description: node.description || '',
           features: currentFeatures,
           newFeatureText: '',
+          labels: currentLabels,
+          newLabelText: '',
           aiWith: node.aiWith || '',
           aiWithout: node.aiWithout || '',
           color: node.color || 'bg-white',
@@ -2387,7 +2536,7 @@
               <div>
                 <h1 className="text-base sm:text-lg font-extrabold text-slate-800 tracking-tight flex items-center gap-2">
                   Parallel
-                  <span className="text-[10px] font-semibold bg-blue-100 text-blue-700 px-2 py-0.5 rounded-full">v2.1</span>
+                  <span className="text-[10px] font-semibold bg-blue-100 text-blue-700 px-2 py-0.5 rounded-full">v2.2</span>
                 </h1>
                 <div className="text-[11px] text-slate-500 mt-0.5 flex flex-wrap items-center gap-1.5">
                   {syncStatus === 'synced' ? (
@@ -2438,7 +2587,7 @@
                 </div>
               </div>
 
-              {/* メインタブ切替 */}
+              {/* メインタブ切替（タイムライン → ラベル → 活用機能 → ストック） */}
               <nav className="flex items-center bg-slate-100 p-1 rounded-xl border border-slate-200">
                 <button
                   onClick={() => setActiveMainTab('timeline')}
@@ -2450,6 +2599,20 @@
                 >
                   <LayersIcon />
                   <span>タイムライン</span>
+                </button>
+                <button
+                  onClick={() => setActiveMainTab('labels')}
+                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                    activeMainTab === 'labels'
+                      ? 'bg-white text-amber-700 shadow-sm'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <HashIcon />
+                  <span>ラベル</span>
+                  <span className="text-[10px] bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded-full leading-none">
+                    {registeredLabels.length}
+                  </span>
                 </button>
                 <button
                   onClick={() => setActiveMainTab('features')}
@@ -2788,6 +2951,7 @@
                     {layout.nodes.map(item => {
                       const { node, x, y, width, height, displayStartTime, displayEndTime } = item;
                       const currentFeatures = parseFeatures(node.features || node.feature);
+                      const currentLabels = parseLabels(node.labels);
                       const isDragging = dragState?.id === node.id;
 
                       return (
@@ -2871,6 +3035,17 @@
                               </div>
                             )}
 
+                            {/* ラベル一覧 */}
+                            {currentLabels.length > 0 && (
+                              <div className="flex flex-wrap gap-1 mt-2">
+                                {currentLabels.map((lb, i) => (
+                                  <span key={i} className="px-2 py-0.5 bg-amber-100/90 border border-amber-300/70 text-amber-900 font-bold text-[10px] rounded-full">
+                                    #{lb}
+                                  </span>
+                                ))}
+                              </div>
+                            )}
+
                             {node.description && (
                               <p className="text-xs text-slate-600 my-2 leading-relaxed break-words whitespace-pre-wrap">
                                 {node.description}
@@ -2944,7 +3119,127 @@
           )}
 
           {/* ================================================================ */}
-          {/* タブ2: 活用機能マスター登録タブ                                  */}
+          {/* タブ2: ラベルマスター登録タブ                                    */}
+          {/* ================================================================ */}
+          {activeMainTab === 'labels' && (
+            <div className="flex-1 overflow-y-auto p-4 sm:p-8 select-text">
+              <div className="max-w-3xl mx-auto space-y-6">
+                <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-6">
+                  <h2 className="text-base font-extrabold text-slate-800 flex items-center gap-2 mb-1">
+                    <HashIcon />
+                    <span>ラベルの登録（マスター管理）</span>
+                  </h2>
+                  <p className="text-xs text-slate-500 mb-4">
+                    ここで登録・編集したラベルは、すべてのタイムラインVerの分岐およびシチュエーションストックに自動で反映されます。
+                  </p>
+
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      handleAddMasterLabels(masterLabelInput);
+                    }}
+                    className="flex gap-2"
+                  >
+                    <input
+                      type="text"
+                      value={masterLabelInput}
+                      onChange={(e) => setMasterLabelInput(e.target.value)}
+                      placeholder="例: 仕事, 休日, 定番, 要確認（カンマ区切りで複数一括登録可）"
+                      className="flex-1 px-3.5 py-2 border border-slate-300 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-amber-500"
+                    />
+                    <button
+                      type="submit"
+                      className="px-4 py-2 bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold rounded-xl shadow-sm transition-colors flex items-center gap-1.5 shrink-0"
+                    >
+                      <PlusIcon />
+                      <span>登録する</span>
+                    </button>
+                  </form>
+                </div>
+
+                <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-6">
+                  <div className="flex items-center justify-between mb-4">
+                    <h3 className="text-sm font-bold text-slate-800">
+                      登録済みのラベル（{registeredLabels.length}件）
+                    </h3>
+                    <span className="text-[11px] text-slate-400">名前変更・削除は全タイムライン・ストックへ反映されます</span>
+                  </div>
+
+                  {registeredLabels.length === 0 ? (
+                    <p className="text-xs text-slate-400 text-center py-8">
+                      まだラベルが登録されていません。上のフォームから追加してください。
+                    </p>
+                  ) : (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      {registeredLabels.map(lb => {
+                        const isEditing = editingMasterLabel === lb;
+                        return (
+                          <div
+                            key={lb}
+                            className="flex items-center justify-between gap-2 p-2.5 bg-slate-50 border border-slate-200 rounded-xl"
+                          >
+                            {isEditing ? (
+                              <div className="flex items-center gap-1.5 flex-1">
+                                <input
+                                  type="text"
+                                  value={editingMasterLabelVal}
+                                  onChange={(e) => setEditingMasterLabelVal(e.target.value)}
+                                  className="flex-1 px-2.5 py-1 border border-amber-400 rounded-lg text-xs bg-white focus:outline-none"
+                                  autoFocus
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => handleRenameMasterLabel(lb, editingMasterLabelVal)}
+                                  className="px-2.5 py-1 bg-amber-500 text-white text-xs font-bold rounded-lg"
+                                >
+                                  保存
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setEditingMasterLabel(null)}
+                                  className="px-2 py-1 bg-slate-200 text-slate-600 text-xs font-bold rounded-lg"
+                                >
+                                  取消
+                                </button>
+                              </div>
+                            ) : (
+                              <>
+                                <span className="text-xs font-bold text-amber-900 bg-amber-100/90 border border-amber-300/70 px-2.5 py-1 rounded-full truncate">
+                                  #{lb}
+                                </span>
+                                <div className="flex items-center gap-1 shrink-0">
+                                  <button
+                                    onClick={() => {
+                                      setEditingMasterLabel(lb);
+                                      setEditingMasterLabelVal(lb);
+                                    }}
+                                    className="p-1.5 hover:bg-slate-200 rounded-lg text-slate-600 transition-colors"
+                                    title="ラベル名を変更"
+                                  >
+                                    <EditIcon />
+                                  </button>
+                                  <button
+                                    onClick={() => handleDeleteMasterLabel(lb)}
+                                    className="p-1.5 hover:bg-rose-100 rounded-lg text-rose-600 transition-colors"
+                                    title="削除"
+                                  >
+                                    <TrashIcon />
+                                  </button>
+                                </div>
+                              </>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* ================================================================ */}
+          {/* タブ3: 活用機能マスター登録タブ                                  */}
           {/* ================================================================ */}
           {activeMainTab === 'features' && (
             <div className="flex-1 overflow-y-auto p-4 sm:p-8 select-text">
@@ -3064,7 +3359,7 @@
           )}
 
           {/* ================================================================ */}
-          {/* タブ3: シチュエーションストックタブ（フィルター・ラベル・コメント）*/}
+          {/* タブ4: シチュエーションストックタブ（フィルター・ラベル・コメント）*/}
           {/* ================================================================ */}
           {activeMainTab === 'stocks' && (
             <div className="flex-1 overflow-y-auto p-4 sm:p-8 select-text">
@@ -3089,7 +3384,7 @@
                   </button>
                 </div>
 
-                {/* フィルターバー */}
+                {/* フィルターバー（キーワード検索 → ラベル → 活用機能 → コメント） */}
                 {situationStocks.length > 0 && (
                   <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -3112,7 +3407,7 @@
                     </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
-                      {/* キーワード検索 */}
+                      {/* 1. キーワード検索 */}
                       <input
                         type="text"
                         value={stockFilters.keyword}
@@ -3121,7 +3416,19 @@
                         className="px-3 py-1.5 border border-slate-300 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500"
                       />
 
-                      {/* 活用機能フィルター */}
+                      {/* 2. ラベルフィルター */}
+                      <select
+                        value={stockFilters.label}
+                        onChange={(e) => setStockFilters(prev => ({ ...prev, label: e.target.value }))}
+                        className="px-3 py-1.5 border border-slate-300 rounded-lg text-xs bg-white text-slate-700 focus:outline-none focus:ring-2 focus:ring-amber-500"
+                      >
+                        <option value="">ラベル: すべて</option>
+                        {registeredLabels.map(lb => (
+                          <option key={lb} value={lb}>#{lb}</option>
+                        ))}
+                      </select>
+
+                      {/* 3. 活用機能フィルター */}
                       <select
                         value={stockFilters.feature}
                         onChange={(e) => setStockFilters(prev => ({ ...prev, feature: e.target.value }))}
@@ -3133,19 +3440,7 @@
                         ))}
                       </select>
 
-                      {/* ラベルフィルター */}
-                      <select
-                        value={stockFilters.label}
-                        onChange={(e) => setStockFilters(prev => ({ ...prev, label: e.target.value }))}
-                        className="px-3 py-1.5 border border-slate-300 rounded-lg text-xs bg-white text-slate-700 focus:outline-none focus:ring-2 focus:ring-amber-500"
-                      >
-                        <option value="">ラベル: すべて</option>
-                        {allStockLabels.map(lb => (
-                          <option key={lb} value={lb}>#{lb}</option>
-                        ))}
-                      </select>
-
-                      {/* コメント有無フィルター */}
+                      {/* 4. コメント有無フィルター */}
                       <select
                         value={stockFilters.commentStatus}
                         onChange={(e) => setStockFilters(prev => ({ ...prev, commentStatus: e.target.value }))}
@@ -3575,10 +3870,10 @@
                       </button>
                     </div>
 
-                    {allStockLabels.length > 0 && (
+                    {registeredLabels.length > 0 && (
                       <div className="flex flex-wrap gap-1 mb-2 bg-slate-50 border border-slate-200 p-2 rounded-lg">
-                        <span className="text-[10px] text-slate-400 self-center mr-1">既存ラベル:</span>
-                        {allStockLabels.map(lb => {
+                        <span className="text-[10px] text-slate-400 self-center mr-1">登録済みラベル:</span>
+                        {registeredLabels.map(lb => {
                           const isSelected = (stockForm.labels || []).includes(lb);
                           return (
                             <button
@@ -3915,6 +4210,92 @@
                             placeholder="この分岐の前提条件や状況を入力"
                             className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-blue-500"
                           />
+                        </div>
+
+                        {/* ラベル設定（分岐用） */}
+                        <div>
+                          <label className="block text-xs font-bold text-slate-700 mb-1">ラベル</label>
+                          <div className="flex gap-1.5 mb-2">
+                            <input
+                              type="text"
+                              value={formData.newLabelText || ''}
+                              onChange={(e) => setFormData({ ...formData, newLabelText: e.target.value })}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                  e.preventDefault();
+                                  const added = parseLabels(formData.newLabelText);
+                                  if (added.length > 0) {
+                                    updateFormAndAutoSave({
+                                      labels: Array.from(new Set([...(formData.labels || []), ...added])),
+                                      newLabelText: ''
+                                    });
+                                  }
+                                }
+                              }}
+                              placeholder="例: 仕事, 休日（カンマ区切りで複数可）"
+                              className="flex-1 px-3 py-1.5 border border-slate-300 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-amber-500"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const added = parseLabels(formData.newLabelText);
+                                if (added.length > 0) {
+                                  updateFormAndAutoSave({
+                                    labels: Array.from(new Set([...(formData.labels || []), ...added])),
+                                    newLabelText: ''
+                                  });
+                                }
+                              }}
+                              className="px-3 py-1.5 bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300 rounded-lg text-xs font-bold shrink-0"
+                            >
+                              追加
+                            </button>
+                          </div>
+
+                          {registeredLabels.length > 0 && (
+                            <div className="flex flex-wrap gap-1 mb-2 bg-slate-50 border border-slate-200 p-2 rounded-lg">
+                              <span className="text-[10px] text-slate-400 self-center mr-1">登録済み:</span>
+                              {registeredLabels.map(lb => {
+                                const isSelected = (formData.labels || []).includes(lb);
+                                return (
+                                  <button
+                                    key={lb}
+                                    type="button"
+                                    onClick={() => {
+                                      const next = isSelected
+                                        ? (formData.labels || []).filter(x => x !== lb)
+                                        : [...(formData.labels || []), lb];
+                                      updateFormAndAutoSave({ labels: next });
+                                    }}
+                                    className={`px-2 py-0.5 rounded-full text-[11px] font-bold border transition-colors ${
+                                      isSelected
+                                        ? 'bg-amber-500 text-white border-amber-500'
+                                        : 'bg-white text-slate-600 border-slate-200 hover:bg-amber-50'
+                                    }`}
+                                  >
+                                    {isSelected ? '✓ ' : '+ '}#{lb}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          )}
+
+                          {(formData.labels || []).length > 0 && (
+                            <div className="flex flex-wrap gap-1">
+                              {formData.labels.map((lb, idx) => (
+                                <span key={idx} className="bg-amber-100 text-amber-900 border border-amber-300/70 text-[10px] px-2 py-0.5 rounded-full font-bold flex items-center gap-1">
+                                  #{lb}
+                                  <button
+                                    type="button"
+                                    onClick={() => updateFormAndAutoSave({ labels: formData.labels.filter(x => x !== lb) })}
+                                    className="hover:text-rose-600"
+                                  >
+                                    &times;
+                                  </button>
+                                </span>
+                              ))}
+                            </div>
+                          )}
                         </div>
 
                         <div className="space-y-3 bg-slate-50 p-3 rounded-xl border border-slate-200">
