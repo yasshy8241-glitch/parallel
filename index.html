@@ -377,6 +377,25 @@
       };
     };
 
+    const LABEL_COLOR_OPTIONS = [
+      { key: 'amber',   label: 'アンバー',   badge: 'bg-amber-100/90 border-amber-300/70 text-amber-900',   hover: 'hover:bg-amber-200',   dot: 'bg-amber-400',   active: 'bg-amber-500 text-white border-amber-500' },
+      { key: 'blue',    label: 'ブルー',     badge: 'bg-blue-100/90 border-blue-300/70 text-blue-900',      hover: 'hover:bg-blue-200',    dot: 'bg-blue-500',    active: 'bg-blue-600 text-white border-blue-600' },
+      { key: 'emerald', label: 'エメラルド', badge: 'bg-emerald-100/90 border-emerald-300/70 text-emerald-900', hover: 'hover:bg-emerald-200', dot: 'bg-emerald-500', active: 'bg-emerald-600 text-white border-emerald-600' },
+      { key: 'rose',    label: 'ローズ',     badge: 'bg-rose-100/90 border-rose-300/70 text-rose-900',      hover: 'hover:bg-rose-200',    dot: 'bg-rose-500',    active: 'bg-rose-600 text-white border-rose-600' },
+      { key: 'purple',  label: 'パープル',   badge: 'bg-purple-100/90 border-purple-300/70 text-purple-900', hover: 'hover:bg-purple-200',  dot: 'bg-purple-500',  active: 'bg-purple-600 text-white border-purple-600' },
+      { key: 'slate',   label: 'グレー',     badge: 'bg-slate-200/90 border-slate-300 text-slate-800',      hover: 'hover:bg-slate-300',   dot: 'bg-slate-500',   active: 'bg-slate-700 text-white border-slate-700' },
+    ];
+
+    const getLabelColorDef = (colorKey) => {
+      return LABEL_COLOR_OPTIONS.find(c => c.key === colorKey) || LABEL_COLOR_OPTIONS[0];
+    };
+
+    const initialLabelColors = {
+      '仕事': 'blue',
+      '休日': 'amber',
+      '定番': 'emerald'
+    };
+
     const colorOptions = [
       { label: 'ホワイト', value: 'bg-white' },
       { label: 'ブルー', value: 'bg-blue-50' },
@@ -529,6 +548,7 @@
       activeTimelineId: 'tl_default',
       masterFeatures: initialMasterFeatures,
       masterLabels: initialMasterLabels,
+      labelColors: initialLabelColors,
       situationStocks: initialSituationStocks
     });
 
@@ -583,6 +603,7 @@
           activeTimelineId: activeId,
           masterFeatures,
           masterLabels,
+          labelColors: raw.labelColors && typeof raw.labelColors === 'object' ? raw.labelColors : initialLabelColors,
           situationStocks
         };
       }
@@ -603,6 +624,7 @@
         activeTimelineId: 'tl_default',
         masterFeatures: Array.from(new Set([...initialMasterFeatures, ...treeFeats])),
         masterLabels: Array.from(new Set([...initialMasterLabels, ...treeLabels])),
+        labelColors: initialLabelColors,
         situationStocks: initialSituationStocks.map(normalizeStockItem)
       };
     };
@@ -1078,7 +1100,7 @@
       const [pwError, setPwError] = useState('');
       const [showNewPw, setShowNewPw] = useState(false);
 
-      // ワークスペース全体データ (timelines, activeTimelineId, masterFeatures, masterLabels, situationStocks)
+      // ワークスペース全体データ (timelines, activeTimelineId, masterFeatures, masterLabels, labelColors, situationStocks)
       const initialRoom = getInitialRoomId();
       const [workspace, setWorkspace] = useState(null);
       const [pastHistory, setPastHistory] = useState([]);
@@ -1191,12 +1213,18 @@
         return Array.from(new Set([...(workspace.masterFeatures || []), ...fromTrees]));
       }, [workspace]);
 
-      // マスターラベル + 全タイムライン + 全ストックのラベルを統合した一覧
+      // マスターラベル + 全タイムライン + 全ストックのラベルを統合した一覧（masterLabelsの並び順を優先）
       const registeredLabels = useMemo(() => {
         if (!workspace) return [];
         const fromTrees = workspace.timelines.flatMap(t => getAllLabelsFromTree(t.treeData));
         const fromStocks = (workspace.situationStocks || []).flatMap(st => parseLabels(st.labels));
         return Array.from(new Set([...(workspace.masterLabels || []), ...fromTrees, ...fromStocks]));
+      }, [workspace]);
+
+      // ラベルごとの色定義を取得
+      const getLabelStyle = useCallback((labelName) => {
+        const key = workspace?.labelColors?.[labelName];
+        return getLabelColorDef(key);
       }, [workspace]);
 
       // フィルター適用後のストック一覧
@@ -1649,7 +1677,7 @@
       };
 
       // ========================================================================
-      // ★ ラベルマスター管理ハンドラー（タイムライン・ストックへ一括反映）
+      // ★ ラベルマスター管理ハンドラー（色分け・並び替え・一括反映）
       // ========================================================================
       const handleAddMasterLabels = (rawText) => {
         const added = parseLabels(rawText);
@@ -1662,24 +1690,55 @@
         showToast(`ラベル（${added.map(l => '#' + l).join(', ')}）を登録しました`);
       };
 
+      const handleChangeMasterLabelColor = (labelName, colorKey) => {
+        dispatchWorkspaceUpdate(prev => ({
+          ...prev,
+          labelColors: {
+            ...(prev.labelColors || {}),
+            [labelName]: colorKey
+          }
+        }));
+      };
+
+      const handleReorderMasterLabel = (labelName, direction) => {
+        dispatchWorkspaceUpdate(prev => {
+          const currentList = Array.from(new Set([...(prev.masterLabels || []), ...registeredLabels]));
+          const idx = currentList.indexOf(labelName);
+          const newIdx = idx + direction;
+          if (idx === -1 || newIdx < 0 || newIdx >= currentList.length) return prev;
+          const nextList = [...currentList];
+          const [moved] = nextList.splice(idx, 1);
+          nextList.splice(newIdx, 0, moved);
+          return { ...prev, masterLabels: nextList };
+        });
+      };
+
       const handleRenameMasterLabel = (oldName, newName) => {
         const trimmed = newName.trim();
         if (!trimmed || trimmed === oldName) {
           setEditingMasterLabel(null);
           return;
         }
-        dispatchWorkspaceUpdate(prev => ({
-          ...prev,
-          masterLabels: Array.from(new Set((prev.masterLabels || []).map(l => l === oldName ? trimmed : l))),
-          timelines: prev.timelines.map(tl => ({
-            ...tl,
-            treeData: renameLabelInTree(tl.treeData, oldName, trimmed)
-          })),
-          situationStocks: (prev.situationStocks || []).map(st => ({
-            ...st,
-            labels: Array.from(new Set((st.labels || []).map(l => l === oldName ? trimmed : l)))
-          }))
-        }));
+        dispatchWorkspaceUpdate(prev => {
+          const nextColors = { ...(prev.labelColors || {}) };
+          if (nextColors[oldName]) {
+            nextColors[trimmed] = nextColors[oldName];
+            delete nextColors[oldName];
+          }
+          return {
+            ...prev,
+            masterLabels: Array.from(new Set((prev.masterLabels || []).map(l => l === oldName ? trimmed : l))),
+            labelColors: nextColors,
+            timelines: prev.timelines.map(tl => ({
+              ...tl,
+              treeData: renameLabelInTree(tl.treeData, oldName, trimmed)
+            })),
+            situationStocks: (prev.situationStocks || []).map(st => ({
+              ...st,
+              labels: Array.from(new Set((st.labels || []).map(l => l === oldName ? trimmed : l)))
+            }))
+          };
+        });
         if (stockFilters.label === oldName) {
           setStockFilters(prev => ({ ...prev, label: trimmed }));
         }
@@ -1688,18 +1747,23 @@
       };
 
       const handleDeleteMasterLabel = (targetName) => {
-        dispatchWorkspaceUpdate(prev => ({
-          ...prev,
-          masterLabels: (prev.masterLabels || []).filter(l => l !== targetName),
-          timelines: prev.timelines.map(tl => ({
-            ...tl,
-            treeData: deleteLabelFromTree(tl.treeData, targetName)
-          })),
-          situationStocks: (prev.situationStocks || []).map(st => ({
-            ...st,
-            labels: (st.labels || []).filter(l => l !== targetName)
-          }))
-        }));
+        dispatchWorkspaceUpdate(prev => {
+          const nextColors = { ...(prev.labelColors || {}) };
+          delete nextColors[targetName];
+          return {
+            ...prev,
+            masterLabels: (prev.masterLabels || []).filter(l => l !== targetName),
+            labelColors: nextColors,
+            timelines: prev.timelines.map(tl => ({
+              ...tl,
+              treeData: deleteLabelFromTree(tl.treeData, targetName)
+            })),
+            situationStocks: (prev.situationStocks || []).map(st => ({
+              ...st,
+              labels: (st.labels || []).filter(l => l !== targetName)
+            }))
+          };
+        });
         if (stockFilters.label === targetName) {
           setStockFilters(prev => ({ ...prev, label: '' }));
         }
@@ -2211,7 +2275,7 @@
       const handleExportJSON = () => {
         if (!workspace) return;
         const exportObject = {
-          version: '2.2',
+          version: '2.3',
           roomId,
           ...normalizeWorkspaceData(workspace)
         };
@@ -2536,7 +2600,7 @@
               <div>
                 <h1 className="text-base sm:text-lg font-extrabold text-slate-800 tracking-tight flex items-center gap-2">
                   Parallel
-                  <span className="text-[10px] font-semibold bg-blue-100 text-blue-700 px-2 py-0.5 rounded-full">v2.2</span>
+                  <span className="text-[10px] font-semibold bg-blue-100 text-blue-700 px-2 py-0.5 rounded-full">v2.3</span>
                 </h1>
                 <div className="text-[11px] text-slate-500 mt-0.5 flex flex-wrap items-center gap-1.5">
                   {syncStatus === 'synced' ? (
@@ -3035,11 +3099,11 @@
                               </div>
                             )}
 
-                            {/* ラベル一覧 */}
+                            {/* ラベル一覧（色分け対応） */}
                             {currentLabels.length > 0 && (
                               <div className="flex flex-wrap gap-1 mt-2">
                                 {currentLabels.map((lb, i) => (
-                                  <span key={i} className="px-2 py-0.5 bg-amber-100/90 border border-amber-300/70 text-amber-900 font-bold text-[10px] rounded-full">
+                                  <span key={i} className={`px-2 py-0.5 border font-bold text-[10px] rounded-full ${getLabelStyle(lb).badge}`}>
                                     #{lb}
                                   </span>
                                 ))}
@@ -3119,7 +3183,7 @@
           )}
 
           {/* ================================================================ */}
-          {/* タブ2: ラベルマスター登録タブ                                    */}
+          {/* タブ2: ラベルマスター登録タブ（色分け・並び替え対応）             */}
           {/* ================================================================ */}
           {activeMainTab === 'labels' && (
             <div className="flex-1 overflow-y-auto p-4 sm:p-8 select-text">
@@ -3130,7 +3194,7 @@
                     <span>ラベルの登録（マスター管理）</span>
                   </h2>
                   <p className="text-xs text-slate-500 mb-4">
-                    ここで登録・編集したラベルは、すべてのタイムラインVerの分岐およびシチュエーションストックに自動で反映されます。
+                    ここで登録・色分け・並び替え・編集したラベルは、すべてのタイムラインVerの分岐およびシチュエーションストックに自動で反映されます。
                   </p>
 
                   <form
@@ -3162,7 +3226,7 @@
                     <h3 className="text-sm font-bold text-slate-800">
                       登録済みのラベル（{registeredLabels.length}件）
                     </h3>
-                    <span className="text-[11px] text-slate-400">名前変更・削除は全タイムライン・ストックへ反映されます</span>
+                    <span className="text-[11px] text-slate-400">並び順・色・名前変更は全タイムライン・ストックへ反映されます</span>
                   </div>
 
                   {registeredLabels.length === 0 ? (
@@ -3170,13 +3234,14 @@
                       まだラベルが登録されていません。上のフォームから追加してください。
                     </p>
                   ) : (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                      {registeredLabels.map(lb => {
+                    <div className="space-y-2">
+                      {registeredLabels.map((lb, idx) => {
                         const isEditing = editingMasterLabel === lb;
+                        const style = getLabelStyle(lb);
                         return (
                           <div
                             key={lb}
-                            className="flex items-center justify-between gap-2 p-2.5 bg-slate-50 border border-slate-200 rounded-xl"
+                            className="flex flex-wrap items-center justify-between gap-2 p-2.5 bg-slate-50 border border-slate-200 rounded-xl"
                           >
                             {isEditing ? (
                               <div className="flex items-center gap-1.5 flex-1">
@@ -3204,10 +3269,50 @@
                               </div>
                             ) : (
                               <>
-                                <span className="text-xs font-bold text-amber-900 bg-amber-100/90 border border-amber-300/70 px-2.5 py-1 rounded-full truncate">
-                                  #{lb}
-                                </span>
-                                <div className="flex items-center gap-1 shrink-0">
+                                <div className="flex items-center gap-2 min-w-0">
+                                  {/* 上下並び替え */}
+                                  <div className="flex items-center gap-0.5 shrink-0">
+                                    <button
+                                      type="button"
+                                      onClick={() => handleReorderMasterLabel(lb, -1)}
+                                      disabled={idx === 0}
+                                      className="p-1 hover:bg-slate-200 rounded text-slate-500 disabled:opacity-30"
+                                      title="上に移動"
+                                    >
+                                      <ArrowUpIcon />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleReorderMasterLabel(lb, 1)}
+                                      disabled={idx === registeredLabels.length - 1}
+                                      className="p-1 hover:bg-slate-200 rounded text-slate-500 disabled:opacity-30"
+                                      title="下に移動"
+                                    >
+                                      <ArrowDownIcon />
+                                    </button>
+                                  </div>
+
+                                  <span className={`text-xs font-bold border px-2.5 py-1 rounded-full truncate ${style.badge}`}>
+                                    #{lb}
+                                  </span>
+                                </div>
+
+                                <div className="flex items-center gap-2 shrink-0">
+                                  {/* カラー選択パレット */}
+                                  <div className="flex items-center gap-1 bg-white border border-slate-200 px-2 py-1 rounded-lg">
+                                    {LABEL_COLOR_OPTIONS.map(opt => (
+                                      <button
+                                        key={opt.key}
+                                        type="button"
+                                        onClick={() => handleChangeMasterLabelColor(lb, opt.key)}
+                                        className={`w-4 h-4 rounded-full ${opt.dot} transition-transform ${
+                                          style.key === opt.key ? 'ring-2 ring-offset-1 ring-slate-800 scale-110' : 'opacity-65 hover:opacity-100'
+                                        }`}
+                                        title={`色を${opt.label}に変更`}
+                                      />
+                                    ))}
+                                  </div>
+
                                   <button
                                     onClick={() => {
                                       setEditingMasterLabel(lb);
@@ -3529,20 +3634,23 @@
                               </div>
                             </div>
 
-                            {/* ラベル一覧 */}
+                            {/* ラベル一覧（色分け対応） */}
                             {labels.length > 0 && (
                               <div className="flex flex-wrap gap-1 mt-2">
-                                {labels.map((lb, i) => (
-                                  <button
-                                    key={i}
-                                    type="button"
-                                    onClick={() => setStockFilters(prev => ({ ...prev, label: prev.label === lb ? '' : lb }))}
-                                    className="px-2 py-0.5 bg-amber-100/90 hover:bg-amber-200 border border-amber-300/70 text-amber-900 font-bold text-[10px] rounded-full transition-colors"
-                                    title="クリックでこのラベルで絞り込み"
-                                  >
-                                    #{lb}
-                                  </button>
-                                ))}
+                                {labels.map((lb, i) => {
+                                  const st = getLabelStyle(lb);
+                                  return (
+                                    <button
+                                      key={i}
+                                      type="button"
+                                      onClick={() => setStockFilters(prev => ({ ...prev, label: prev.label === lb ? '' : lb }))}
+                                      className={`px-2 py-0.5 border font-bold text-[10px] rounded-full transition-colors ${st.badge} ${st.hover}`}
+                                      title="クリックでこのラベルで絞り込み"
+                                    >
+                                      #{lb}
+                                    </button>
+                                  );
+                                })}
                               </div>
                             )}
 
@@ -3790,7 +3898,7 @@
             </div>
           )}
 
-          {/* 2. シチュエーションストック作成 / 編集モーダル（ラベル対応） */}
+          {/* 2. シチュエーションストック作成 / 編集モーダル（色分けラベル対応） */}
           {stockModal.isOpen && (
             <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center z-50 p-4 select-text">
               <div className="bg-white rounded-2xl shadow-xl w-full max-w-lg max-h-[90vh] overflow-y-auto p-6">
@@ -3887,8 +3995,8 @@
                               }}
                               className={`px-2 py-0.5 rounded-full text-[11px] font-bold border transition-colors ${
                                 isSelected
-                                  ? 'bg-amber-500 text-white border-amber-500'
-                                  : 'bg-white text-slate-600 border-slate-200 hover:bg-amber-50'
+                                  ? getLabelStyle(lb).active
+                                  : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'
                               }`}
                             >
                               {isSelected ? '✓ ' : '+ '}#{lb}
@@ -3901,7 +4009,7 @@
                     {(stockForm.labels || []).length > 0 && (
                       <div className="flex flex-wrap gap-1">
                         {stockForm.labels.map((lb, idx) => (
-                          <span key={idx} className="bg-amber-100 text-amber-900 border border-amber-300/70 text-[10px] px-2 py-0.5 rounded-full font-bold flex items-center gap-1">
+                          <span key={idx} className={`border text-[10px] px-2 py-0.5 rounded-full font-bold flex items-center gap-1 ${getLabelStyle(lb).badge}`}>
                             #{lb}
                             <button
                               type="button"
@@ -4118,7 +4226,7 @@
                                   {labels.length > 0 && (
                                     <div className="flex flex-wrap gap-1 mt-1.5">
                                       {labels.map((lb, idx) => (
-                                        <span key={idx} className="px-1.5 py-0.5 bg-amber-100/90 border border-amber-300/70 text-amber-900 text-[10px] font-bold rounded-full">
+                                        <span key={idx} className={`px-1.5 py-0.5 border text-[10px] font-bold rounded-full ${getLabelStyle(lb).badge}`}>
                                           #{lb}
                                         </span>
                                       ))}
@@ -4212,7 +4320,7 @@
                           />
                         </div>
 
-                        {/* ラベル設定（分岐用） */}
+                        {/* ラベル設定（分岐用・色分け対応） */}
                         <div>
                           <label className="block text-xs font-bold text-slate-700 mb-1">ラベル</label>
                           <div className="flex gap-1.5 mb-2">
@@ -4269,8 +4377,8 @@
                                     }}
                                     className={`px-2 py-0.5 rounded-full text-[11px] font-bold border transition-colors ${
                                       isSelected
-                                        ? 'bg-amber-500 text-white border-amber-500'
-                                        : 'bg-white text-slate-600 border-slate-200 hover:bg-amber-50'
+                                        ? getLabelStyle(lb).active
+                                        : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'
                                     }`}
                                   >
                                     {isSelected ? '✓ ' : '+ '}#{lb}
@@ -4283,7 +4391,7 @@
                           {(formData.labels || []).length > 0 && (
                             <div className="flex flex-wrap gap-1">
                               {formData.labels.map((lb, idx) => (
-                                <span key={idx} className="bg-amber-100 text-amber-900 border border-amber-300/70 text-[10px] px-2 py-0.5 rounded-full font-bold flex items-center gap-1">
+                                <span key={idx} className={`border text-[10px] px-2 py-0.5 rounded-full font-bold flex items-center gap-1 ${getLabelStyle(lb).badge}`}>
                                   #{lb}
                                   <button
                                     type="button"
