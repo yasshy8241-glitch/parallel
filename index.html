@@ -269,6 +269,24 @@
       </svg>
     );
 
+    const MessageIcon = () => (
+      <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
+      </svg>
+    );
+
+    const FilterIcon = () => (
+      <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"></polygon>
+      </svg>
+    );
+
+    const CheckIcon = () => (
+      <svg xmlns="http://www.w3.org/2000/svg" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
+        <polyline points="20 6 9 17 4 12"></polyline>
+      </svg>
+    );
+
     // 定数・ヘルパー関数
     const MIN_CARD_WIDTH = 260;
     const PIXELS_PER_HOUR = 500;
@@ -281,6 +299,8 @@
       if (!featuresInput) return [];
       return String(featuresInput).split(/[,、]/).map(s => s.trim()).filter(Boolean);
     };
+
+    const parseLabels = parseFeatures;
 
     const estimateLines = (text, charsPerLine = 16) => {
       if (!text) return 0;
@@ -320,6 +340,24 @@
       return {
         ...clean,
         children: Array.isArray(clean.children) ? clean.children.map(sanitizeTree) : []
+      };
+    };
+
+    const normalizeStockItem = (st) => {
+      const comments = Array.isArray(st.comments)
+        ? st.comments.map(c => ({
+            id: c.id || generateId('cmt'),
+            text: String(c.text || ''),
+            checked: Boolean(c.checked),
+            createdAt: c.createdAt || Date.now()
+          })).filter(c => c.text.trim())
+        : [];
+      return {
+        ...st,
+        id: st.id || generateId('stock'),
+        features: parseFeatures(st.features),
+        labels: parseLabels(st.labels),
+        comments
       };
     };
 
@@ -441,6 +479,8 @@
         title: '会議の議事録まとめ',
         description: '1時間の定例会議が終了し、要点をチームへ共有する場面。',
         features: ['AI音声入力'],
+        labels: ['仕事', '定番'],
+        comments: [],
         aiWith: 'レコーダーの自動文字起こし＆要約機能で、30秒で議事録の共有が完了。',
         aiWithout: '録音データを聞き直しながら手動でメモを清書し、30分以上かかる。',
         color: 'bg-blue-50',
@@ -491,7 +531,9 @@
           : cleanTimelines[0].id;
         const treeFeats = cleanTimelines.flatMap(t => getAllFeaturesFromTree(t.treeData));
         const masterFeatures = Array.from(new Set([...(raw.masterFeatures || []), ...treeFeats]));
-        const situationStocks = Array.isArray(raw.situationStocks) ? raw.situationStocks : [];
+        const situationStocks = Array.isArray(raw.situationStocks)
+          ? raw.situationStocks.map(normalizeStockItem)
+          : [];
         return {
           timelines: cleanTimelines,
           activeTimelineId: activeId,
@@ -514,7 +556,7 @@
         ],
         activeTimelineId: 'tl_default',
         masterFeatures: Array.from(new Set([...initialMasterFeatures, ...treeFeats])),
-        situationStocks: initialSituationStocks
+        situationStocks: initialSituationStocks.map(normalizeStockItem)
       };
     };
 
@@ -952,8 +994,8 @@
       );
     }
 
-    // === PART 1 END (この直下にパート2を貼り付けてください) ===
-function ParallelApp() {
+    // === PART 1 END (この直下に Part 2 を貼り付けてください) ===
+    function ParallelApp() {
       const [isAuthenticated, setIsAuthenticated] = useState(() => {
         if (typeof window !== 'undefined') {
           return sessionStorage.getItem(AUTH_SESSION_KEY) === 'true';
@@ -1012,6 +1054,8 @@ function ParallelApp() {
         title: '',
         description: '',
         features: [],
+        labels: [],
+        newLabelText: '',
         aiWith: '',
         aiWithout: '',
         color: 'bg-blue-50',
@@ -1019,6 +1063,15 @@ function ParallelApp() {
       });
       // ストックからタイムラインへ追加する際の親ノード選択
       const [stockInsertTarget, setStockInsertTarget] = useState({});
+      // ストックごとのコメント入力欄
+      const [stockCommentInputs, setStockCommentInputs] = useState({});
+      // ストック内フィルター
+      const [stockFilters, setStockFilters] = useState({
+        keyword: '',
+        feature: '',
+        label: '',
+        commentStatus: 'all' // 'all' | 'has' | 'unchecked' | 'none'
+      });
 
       // ノード追加・編集・削除モーダル
       const [featureTab, setFeatureTab] = useState('registered');
@@ -1069,6 +1122,65 @@ function ParallelApp() {
         const fromTrees = workspace.timelines.flatMap(t => getAllFeaturesFromTree(t.treeData));
         return Array.from(new Set([...(workspace.masterFeatures || []), ...fromTrees]));
       }, [workspace]);
+
+      // 全ストックに登録されているラベル一覧
+      const allStockLabels = useMemo(() => {
+        if (!workspace?.situationStocks) return [];
+        return Array.from(
+          new Set(workspace.situationStocks.flatMap(st => parseLabels(st.labels)))
+        );
+      }, [workspace]);
+
+      // フィルター適用後のストック一覧
+      const filteredStocks = useMemo(() => {
+        const stocks = workspace?.situationStocks || [];
+        const kw = stockFilters.keyword.trim().toLowerCase();
+        return stocks.filter(st => {
+          const feats = parseFeatures(st.features);
+          const labels = parseLabels(st.labels);
+          const comments = Array.isArray(st.comments) ? st.comments : [];
+
+          if (stockFilters.feature && !feats.includes(stockFilters.feature)) {
+            return false;
+          }
+          if (stockFilters.label && !labels.includes(stockFilters.label)) {
+            return false;
+          }
+          if (stockFilters.commentStatus === 'has' && comments.length === 0) {
+            return false;
+          }
+          if (stockFilters.commentStatus === 'unchecked' && !comments.some(c => !c.checked)) {
+            return false;
+          }
+          if (stockFilters.commentStatus === 'none' && comments.length > 0) {
+            return false;
+          }
+          if (kw) {
+            const haystack = [
+              st.title,
+              st.description,
+              st.aiWith,
+              st.aiWithout,
+              ...feats,
+              ...labels,
+              ...comments.map(c => c.text)
+            ].filter(Boolean).join(' ').toLowerCase();
+            if (!haystack.includes(kw)) return false;
+          }
+          return true;
+        });
+      }, [workspace, stockFilters]);
+
+      const hasActiveStockFilter = Boolean(
+        stockFilters.keyword.trim() ||
+        stockFilters.feature ||
+        stockFilters.label ||
+        stockFilters.commentStatus !== 'all'
+      );
+
+      const resetStockFilters = () => {
+        setStockFilters({ keyword: '', feature: '', label: '', commentStatus: 'all' });
+      };
 
       // 現在のタイムラインの全ノード一覧（ストック追加時の親選択用）
       const flatActiveNodes = useMemo(() => {
@@ -1521,13 +1633,15 @@ function ParallelApp() {
       };
 
       // ========================================================================
-      // ★ シチュエーションストック管理ハンドラー
+      // ★ シチュエーションストック管理ハンドラー（ラベル・コメント対応）
       // ========================================================================
       const openCreateStockModal = () => {
         setStockForm({
           title: '',
           description: '',
           features: [],
+          labels: [],
+          newLabelText: '',
           aiWith: '',
           aiWithout: '',
           color: 'bg-blue-50',
@@ -1541,6 +1655,8 @@ function ParallelApp() {
           title: stock.title || '',
           description: stock.description || '',
           features: parseFeatures(stock.features),
+          labels: parseLabels(stock.labels),
+          newLabelText: '',
           aiWith: stock.aiWith || '',
           aiWithout: stock.aiWithout || '',
           color: stock.color || 'bg-blue-50',
@@ -1549,17 +1665,40 @@ function ParallelApp() {
         setStockModal({ isOpen: true, editId: stock.id });
       };
 
+      const handleAddLabelsToStockForm = () => {
+        const added = parseLabels(stockForm.newLabelText);
+        if (added.length === 0) return;
+        setStockForm(prev => ({
+          ...prev,
+          labels: Array.from(new Set([...(prev.labels || []), ...added])),
+          newLabelText: ''
+        }));
+      };
+
       const handleSaveStock = (e) => {
         e.preventDefault();
         const title = stockForm.title.trim() || '無題のシチュエーション';
         const durationMin = Math.max(15, Number(stockForm.durationMin) || 30);
+        const pendingLabels = parseLabels(stockForm.newLabelText);
+        const mergedLabels = Array.from(new Set([...(stockForm.labels || []), ...pendingLabels]));
+
+        const payload = {
+          title,
+          description: stockForm.description,
+          features: parseFeatures(stockForm.features),
+          labels: mergedLabels,
+          aiWith: stockForm.aiWith,
+          aiWithout: stockForm.aiWithout,
+          color: stockForm.color || 'bg-blue-50',
+          durationMin
+        };
 
         if (stockModal.editId) {
           dispatchWorkspaceUpdate(prev => ({
             ...prev,
             situationStocks: (prev.situationStocks || []).map(st =>
               st.id === stockModal.editId
-                ? { ...st, ...stockForm, title, durationMin }
+                ? { ...st, ...payload }
                 : st
             )
           }));
@@ -1567,9 +1706,8 @@ function ParallelApp() {
         } else {
           const newStock = {
             id: generateId('stock'),
-            ...stockForm,
-            title,
-            durationMin
+            ...payload,
+            comments: []
           };
           dispatchWorkspaceUpdate(prev => ({
             ...prev,
@@ -1588,6 +1726,55 @@ function ParallelApp() {
         showToast('シチュエーションストックを削除しました');
       };
 
+      // ストックへのコメント追加・確認チェック・削除
+      const handleAddStockComment = (stockId) => {
+        const text = (stockCommentInputs[stockId] || '').trim();
+        if (!text) return;
+        const newComment = {
+          id: generateId('cmt'),
+          text,
+          checked: false,
+          createdAt: Date.now()
+        };
+        dispatchWorkspaceUpdate(prev => ({
+          ...prev,
+          situationStocks: (prev.situationStocks || []).map(st =>
+            st.id === stockId
+              ? { ...st, comments: [...(st.comments || []), newComment] }
+              : st
+          )
+        }));
+        setStockCommentInputs(prev => ({ ...prev, [stockId]: '' }));
+      };
+
+      const handleToggleStockCommentCheck = (stockId, commentId) => {
+        dispatchWorkspaceUpdate(prev => ({
+          ...prev,
+          situationStocks: (prev.situationStocks || []).map(st =>
+            st.id === stockId
+              ? {
+                  ...st,
+                  comments: (st.comments || []).map(c =>
+                    c.id === commentId ? { ...c, checked: !c.checked } : c
+                  )
+                }
+              : st
+          )
+        }));
+      };
+
+      const handleDeleteStockComment = (stockId, commentId) => {
+        dispatchWorkspaceUpdate(prev => ({
+          ...prev,
+          situationStocks: (prev.situationStocks || []).map(st =>
+            st.id === stockId
+              ? { ...st, comments: (st.comments || []).filter(c => c.id !== commentId) }
+              : st
+          )
+        }));
+      };
+
+      // ストックからタイムラインへ追加（※コメントは引き継がない）
       const handleInsertStockToTimeline = (stock) => {
         if (!treeData) return;
         const parentId = stockInsertTarget[stock.id] || treeData.id;
@@ -2015,6 +2202,7 @@ function ParallelApp() {
         showToast(`分岐「${trimmedTitle}」を追加しました`);
       };
 
+      // モーダル内のストックから分岐へ追加（※コメントは引き継がない）
       const handleAddFromStockInModal = (stock) => {
         if (!modalState.parentNodeId) return;
         const parentInfo = flatActiveNodes.find(n => n.id === modalState.parentNodeId);
@@ -2169,7 +2357,7 @@ function ParallelApp() {
         setModalState({ isOpen: false, type: '', targetNodeId: null, parentNodeId: null });
       };
 
-      // === PART 2 END (この直下にPart 3を貼り付けてください) ===
+      // === PART 2 END (この直下に Part 3 を貼り付けてください) ===
     if (!isAuthenticated) {
         return <LoginScreen onAuthenticated={() => setIsAuthenticated(true)} />;
       }
@@ -2199,7 +2387,7 @@ function ParallelApp() {
               <div>
                 <h1 className="text-base sm:text-lg font-extrabold text-slate-800 tracking-tight flex items-center gap-2">
                   Parallel
-                  <span className="text-[10px] font-semibold bg-blue-100 text-blue-700 px-2 py-0.5 rounded-full">v2.0</span>
+                  <span className="text-[10px] font-semibold bg-blue-100 text-blue-700 px-2 py-0.5 rounded-full">v2.1</span>
                 </h1>
                 <div className="text-[11px] text-slate-500 mt-0.5 flex flex-wrap items-center gap-1.5">
                   {syncStatus === 'synced' ? (
@@ -2876,11 +3064,12 @@ function ParallelApp() {
           )}
 
           {/* ================================================================ */}
-          {/* タブ3: シチュエーションストックタブ                              */}
+          {/* タブ3: シチュエーションストックタブ（フィルター・ラベル・コメント）*/}
           {/* ================================================================ */}
           {activeMainTab === 'stocks' && (
             <div className="flex-1 overflow-y-auto p-4 sm:p-8 select-text">
               <div className="max-w-5xl mx-auto space-y-5">
+                {/* ヘッダー */}
                 <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 flex flex-wrap items-center justify-between gap-3">
                   <div>
                     <h2 className="text-base font-extrabold text-slate-800 flex items-center gap-2">
@@ -2900,6 +3089,77 @@ function ParallelApp() {
                   </button>
                 </div>
 
+                {/* フィルターバー */}
+                {situationStocks.length > 0 && (
+                  <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5 text-xs font-bold text-slate-700">
+                        <FilterIcon />
+                        <span>フィルター</span>
+                        <span className="text-[11px] font-normal text-slate-500">
+                          （表示中: <strong className="text-slate-800">{filteredStocks.length}</strong> / {situationStocks.length}件）
+                        </span>
+                      </div>
+                      {hasActiveStockFilter && (
+                        <button
+                          type="button"
+                          onClick={resetStockFilters}
+                          className="text-[11px] font-bold text-rose-600 hover:text-rose-700 bg-rose-50 hover:bg-rose-100 px-2.5 py-1 rounded-lg transition-colors"
+                        >
+                          フィルターを解除
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                      {/* キーワード検索 */}
+                      <input
+                        type="text"
+                        value={stockFilters.keyword}
+                        onChange={(e) => setStockFilters(prev => ({ ...prev, keyword: e.target.value }))}
+                        placeholder="キーワード検索..."
+                        className="px-3 py-1.5 border border-slate-300 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                      />
+
+                      {/* 活用機能フィルター */}
+                      <select
+                        value={stockFilters.feature}
+                        onChange={(e) => setStockFilters(prev => ({ ...prev, feature: e.target.value }))}
+                        className="px-3 py-1.5 border border-slate-300 rounded-lg text-xs bg-white text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                      >
+                        <option value="">活用機能: すべて</option>
+                        {registeredFeatures.map(f => (
+                          <option key={f} value={f}>{f}</option>
+                        ))}
+                      </select>
+
+                      {/* ラベルフィルター */}
+                      <select
+                        value={stockFilters.label}
+                        onChange={(e) => setStockFilters(prev => ({ ...prev, label: e.target.value }))}
+                        className="px-3 py-1.5 border border-slate-300 rounded-lg text-xs bg-white text-slate-700 focus:outline-none focus:ring-2 focus:ring-amber-500"
+                      >
+                        <option value="">ラベル: すべて</option>
+                        {allStockLabels.map(lb => (
+                          <option key={lb} value={lb}>#{lb}</option>
+                        ))}
+                      </select>
+
+                      {/* コメント有無フィルター */}
+                      <select
+                        value={stockFilters.commentStatus}
+                        onChange={(e) => setStockFilters(prev => ({ ...prev, commentStatus: e.target.value }))}
+                        className="px-3 py-1.5 border border-slate-300 rounded-lg text-xs bg-white text-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                      >
+                        <option value="all">コメント: すべて</option>
+                        <option value="has">コメントあり</option>
+                        <option value="unchecked">未確認コメントあり</option>
+                        <option value="none">コメントなし</option>
+                      </select>
+                    </div>
+                  </div>
+                )}
+
                 {situationStocks.length === 0 ? (
                   <div className="bg-white rounded-2xl border border-dashed border-slate-300 p-12 text-center">
                     <p className="text-sm font-bold text-slate-500 mb-1">ストックがまだありません</p>
@@ -2911,11 +3171,26 @@ function ParallelApp() {
                       最初のストックを作成
                     </button>
                   </div>
+                ) : filteredStocks.length === 0 ? (
+                  <div className="bg-white rounded-2xl border border-dashed border-slate-300 p-10 text-center">
+                    <p className="text-sm font-bold text-slate-500 mb-1">条件に一致するストックがありません</p>
+                    <p className="text-xs text-slate-400 mb-4">フィルター条件を変更するか解除してください。</p>
+                    <button
+                      onClick={resetStockFilters}
+                      className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold rounded-xl"
+                    >
+                      フィルターを解除
+                    </button>
+                  </div>
                 ) : (
                   <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                    {situationStocks.map(stock => {
+                    {filteredStocks.map(stock => {
                       const feats = parseFeatures(stock.features);
+                      const labels = parseLabels(stock.labels);
+                      const comments = Array.isArray(stock.comments) ? stock.comments : [];
+                      const uncheckedCount = comments.filter(c => !c.checked).length;
                       const selectedParent = stockInsertTarget[stock.id] || flatActiveNodes[0]?.id || 'root';
+
                       return (
                         <div
                           key={stock.id}
@@ -2923,11 +3198,23 @@ function ParallelApp() {
                         >
                           <div>
                             <div className="flex items-start justify-between gap-2 pb-2 border-b border-slate-900/10">
-                              <div>
-                                <h3 className="font-extrabold text-slate-800 text-sm">{stock.title}</h3>
-                                <span className="inline-block mt-1 px-1.5 py-0.5 bg-slate-900/5 text-slate-600 rounded text-[10px] font-mono font-semibold">
-                                  目安: {stock.durationMin || 30}分
-                                </span>
+                              <div className="min-w-0">
+                                <h3 className="font-extrabold text-slate-800 text-sm break-words">{stock.title}</h3>
+                                <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                                  <span className="inline-block px-1.5 py-0.5 bg-slate-900/5 text-slate-600 rounded text-[10px] font-mono font-semibold">
+                                    目安: {stock.durationMin || 30}分
+                                  </span>
+                                  {comments.length > 0 && (
+                                    <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                                      uncheckedCount > 0
+                                        ? 'bg-amber-100 text-amber-800 border border-amber-300/70'
+                                        : 'bg-slate-200/80 text-slate-500'
+                                    }`}>
+                                      <MessageIcon />
+                                      <span>{uncheckedCount > 0 ? `未確認 ${uncheckedCount}` : `確認済 ${comments.length}`}</span>
+                                    </span>
+                                  )}
+                                </div>
                               </div>
                               <div className="flex items-center gap-0.5 shrink-0">
                                 <button
@@ -2946,6 +3233,23 @@ function ParallelApp() {
                                 </button>
                               </div>
                             </div>
+
+                            {/* ラベル一覧 */}
+                            {labels.length > 0 && (
+                              <div className="flex flex-wrap gap-1 mt-2">
+                                {labels.map((lb, i) => (
+                                  <button
+                                    key={i}
+                                    type="button"
+                                    onClick={() => setStockFilters(prev => ({ ...prev, label: prev.label === lb ? '' : lb }))}
+                                    className="px-2 py-0.5 bg-amber-100/90 hover:bg-amber-200 border border-amber-300/70 text-amber-900 font-bold text-[10px] rounded-full transition-colors"
+                                    title="クリックでこのラベルで絞り込み"
+                                  >
+                                    #{lb}
+                                  </button>
+                                ))}
+                              </div>
+                            )}
 
                             {stock.description && (
                               <p className="text-xs text-slate-600 my-2 whitespace-pre-wrap leading-relaxed">
@@ -2979,6 +3283,80 @@ function ParallelApp() {
                                 ))}
                               </div>
                             )}
+
+                            {/* コメントセクション（※分岐追加時には引き継がれない） */}
+                            <div className="mt-3 pt-2.5 border-t border-slate-900/10">
+                              <div className="flex items-center justify-between mb-1.5">
+                                <span className="text-[10px] font-bold text-slate-500 flex items-center gap-1">
+                                  <MessageIcon />
+                                  <span>コメント ({comments.length})</span>
+                                </span>
+                                <span className="text-[9px] text-slate-400">分岐追加時は非表示</span>
+                              </div>
+
+                              {comments.length > 0 && (
+                                <div className="space-y-1.5 mb-2 max-h-36 overflow-y-auto pr-0.5">
+                                  {comments.map(cmt => (
+                                    <div
+                                      key={cmt.id}
+                                      className={`flex items-start gap-1.5 p-1.5 rounded-lg border text-[11px] transition-all ${
+                                        cmt.checked
+                                          ? 'bg-slate-200/70 border-slate-300/60 text-slate-400 opacity-75'
+                                          : 'bg-white/90 border-slate-200 text-slate-700'
+                                      }`}
+                                    >
+                                      <button
+                                        type="button"
+                                        onClick={() => handleToggleStockCommentCheck(stock.id, cmt.id)}
+                                        className={`mt-0.5 w-4 h-4 rounded border flex items-center justify-center shrink-0 transition-colors ${
+                                          cmt.checked
+                                            ? 'bg-slate-500 border-slate-500 text-white'
+                                            : 'bg-white border-slate-300 hover:border-emerald-500 text-transparent'
+                                        }`}
+                                        title={cmt.checked ? '確認済みを解除' : '確認済みにする'}
+                                      >
+                                        <CheckIcon />
+                                      </button>
+                                      <span className={`flex-1 break-words whitespace-pre-wrap leading-snug ${
+                                        cmt.checked ? 'line-through' : ''
+                                      }`}>
+                                        {cmt.text}
+                                      </span>
+                                      <button
+                                        type="button"
+                                        onClick={() => handleDeleteStockComment(stock.id, cmt.id)}
+                                        className="text-slate-400 hover:text-rose-600 p-0.5 shrink-0"
+                                        title="コメントを削除"
+                                      >
+                                        &times;
+                                      </button>
+                                    </div>
+                                  ))}
+                                </div>
+                              )}
+
+                              <form
+                                onSubmit={(e) => {
+                                  e.preventDefault();
+                                  handleAddStockComment(stock.id);
+                                }}
+                                className="flex gap-1"
+                              >
+                                <input
+                                  type="text"
+                                  value={stockCommentInputs[stock.id] || ''}
+                                  onChange={(e) => setStockCommentInputs(prev => ({ ...prev, [stock.id]: e.target.value }))}
+                                  placeholder="コメントを追加..."
+                                  className="flex-1 min-w-0 px-2 py-1 bg-white/90 border border-slate-300 rounded-lg text-[11px] focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                                />
+                                <button
+                                  type="submit"
+                                  className="px-2.5 py-1 bg-slate-700 hover:bg-slate-800 text-white text-[11px] font-bold rounded-lg shrink-0 transition-colors"
+                                >
+                                  追加
+                                </button>
+                              </form>
+                            </div>
                           </div>
 
                           <div className="mt-4 pt-3 border-t border-slate-900/10 space-y-2">
@@ -3117,7 +3495,7 @@ function ParallelApp() {
             </div>
           )}
 
-          {/* 2. シチュエーションストック作成 / 編集モーダル */}
+          {/* 2. シチュエーションストック作成 / 編集モーダル（ラベル対応） */}
           {stockModal.isOpen && (
             <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center z-50 p-4 select-text">
               <div className="bg-white rounded-2xl shadow-xl w-full max-w-lg max-h-[90vh] overflow-y-auto p-6">
@@ -3169,6 +3547,78 @@ function ParallelApp() {
                       placeholder="前提条件や状況を入力"
                       className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500"
                     />
+                  </div>
+
+                  {/* ラベル設定 */}
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">ラベル（整理・絞り込み用）</label>
+                    <div className="flex gap-1.5 mb-2">
+                      <input
+                        type="text"
+                        value={stockForm.newLabelText}
+                        onChange={(e) => setStockForm({ ...stockForm, newLabelText: e.target.value })}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            handleAddLabelsToStockForm();
+                          }
+                        }}
+                        placeholder="例: 仕事, 休日, 要確認（カンマ区切りで複数可）"
+                        className="flex-1 px-3 py-1.5 border border-slate-300 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-amber-500"
+                      />
+                      <button
+                        type="button"
+                        onClick={handleAddLabelsToStockForm}
+                        className="px-3 py-1.5 bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300 rounded-lg text-xs font-bold shrink-0"
+                      >
+                        追加
+                      </button>
+                    </div>
+
+                    {allStockLabels.length > 0 && (
+                      <div className="flex flex-wrap gap-1 mb-2 bg-slate-50 border border-slate-200 p-2 rounded-lg">
+                        <span className="text-[10px] text-slate-400 self-center mr-1">既存ラベル:</span>
+                        {allStockLabels.map(lb => {
+                          const isSelected = (stockForm.labels || []).includes(lb);
+                          return (
+                            <button
+                              key={lb}
+                              type="button"
+                              onClick={() => {
+                                const next = isSelected
+                                  ? stockForm.labels.filter(x => x !== lb)
+                                  : [...(stockForm.labels || []), lb];
+                                setStockForm({ ...stockForm, labels: next });
+                              }}
+                              className={`px-2 py-0.5 rounded-full text-[11px] font-bold border transition-colors ${
+                                isSelected
+                                  ? 'bg-amber-500 text-white border-amber-500'
+                                  : 'bg-white text-slate-600 border-slate-200 hover:bg-amber-50'
+                              }`}
+                            >
+                              {isSelected ? '✓ ' : '+ '}#{lb}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {(stockForm.labels || []).length > 0 && (
+                      <div className="flex flex-wrap gap-1">
+                        {stockForm.labels.map((lb, idx) => (
+                          <span key={idx} className="bg-amber-100 text-amber-900 border border-amber-300/70 text-[10px] px-2 py-0.5 rounded-full font-bold flex items-center gap-1">
+                            #{lb}
+                            <button
+                              type="button"
+                              onClick={() => setStockForm({ ...stockForm, labels: stockForm.labels.filter(x => x !== lb) })}
+                              className="hover:text-rose-600"
+                            >
+                              &times;
+                            </button>
+                          </span>
+                        ))}
+                      </div>
+                    )}
                   </div>
 
                   <div className="space-y-3 bg-slate-50 p-3 rounded-xl border border-slate-200">
@@ -3334,7 +3784,7 @@ function ParallelApp() {
                       </div>
                     )}
 
-                    {/* ストックから追加タブの内容 */}
+                    {/* ストックから追加タブの内容（※コメントは表示しない） */}
                     {modalState.type === 'add' && addModalTab === 'stock' ? (
                       <div className="space-y-3">
                         {situationStocks.length === 0 ? (
@@ -3348,6 +3798,7 @@ function ParallelApp() {
                           <div className="space-y-2.5 max-h-[55vh] overflow-y-auto pr-1">
                             {situationStocks.map(stock => {
                               const feats = parseFeatures(stock.features);
+                              const labels = parseLabels(stock.labels);
                               return (
                                 <div
                                   key={stock.id}
@@ -3369,6 +3820,15 @@ function ParallelApp() {
                                       <span>追加</span>
                                     </button>
                                   </div>
+                                  {labels.length > 0 && (
+                                    <div className="flex flex-wrap gap-1 mt-1.5">
+                                      {labels.map((lb, idx) => (
+                                        <span key={idx} className="px-1.5 py-0.5 bg-amber-100/90 border border-amber-300/70 text-amber-900 text-[10px] font-bold rounded-full">
+                                          #{lb}
+                                        </span>
+                                      ))}
+                                    </div>
+                                  )}
                                   {stock.description && (
                                     <p className="text-[11px] text-slate-600 mt-1.5 line-clamp-2 whitespace-pre-wrap">
                                       {stock.description}
